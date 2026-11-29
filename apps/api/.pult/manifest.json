@@ -593,7 +593,7 @@
         "rules": [
           {
             "name": "Close spam",
-            "live": false,
+            "live": true,
             "then": [
               {
                 "type": "state",
@@ -891,5 +891,5 @@
     ],
     "after": 120000
   },
-  "version": "cb80af9af0e1"
+  "version": "facfbe96847a"
 }
