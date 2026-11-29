@@ -27,7 +27,9 @@ export const mail = inbox("mail", {
   triage: triage({
     instructions: INSTRUCTIONS,
     questions: { spam: probability("Is this unsolicited advertising, phishing or spam?") },
-    rules: [{ name: "Close spam", when: (answers) => answers.spam > 0.95, then: setState("spam") }],
+    rules: [
+      { name: "Close spam", live: true, when: (answers) => answers.spam > 0.95, then: setState("spam") },
+    ],
   }),
   reply: {
     to: (item) => item.data.replyTo ?? item.data.from,
