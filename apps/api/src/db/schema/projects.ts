@@ -80,20 +80,47 @@ export const member = sqliteTable(
   ],
 )
 
-export const delivery = sqliteTable("delivery", {
-  projectId: text("project_id")
-    .primaryKey()
-    .references(() => project.id, { onDelete: "cascade" }),
-  branchSha: text("branch_sha"),
-  baseSha: text("base_sha"),
-  closedAt: integer("closed_at", { mode: "timestamp_ms" }),
-  pullNumber: integer("pull_number"),
-  sentAt: integer("sent_at", { mode: "timestamp_ms" }),
-  mergedAt: integer("merged_at", { mode: "timestamp_ms" }),
-  problem: text("problem"),
-  sentPaths: text("sent_paths", { mode: "json" }).$type<string[]>().notNull().default([]),
-  checks: text("checks", { enum: CHECKS }),
-})
+export const linkedRepo = sqliteTable(
+  "linked_repo",
+  {
+    projectId: text("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    repo: text("repo").notNull(),
+    owner: text("owner").notNull(),
+    name: text("name").notNull(),
+    repoId: integer("repo_id"),
+    installationId: integer("installation_id"),
+    defaultBranch: text("default_branch"),
+    headSha: text("head_sha"),
+    areas: text("areas", { mode: "json" }).$type<string[]>().notNull().default([]),
+    problem: text("problem"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.repo] }),
+    index("linked_repo_id").on(table.repoId),
+  ],
+)
+
+export const delivery = sqliteTable(
+  "delivery",
+  {
+    projectId: text("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    repo: text("repo").notNull().default(""),
+    branchSha: text("branch_sha"),
+    baseSha: text("base_sha"),
+    closedAt: integer("closed_at", { mode: "timestamp_ms" }),
+    pullNumber: integer("pull_number"),
+    sentAt: integer("sent_at", { mode: "timestamp_ms" }),
+    mergedAt: integer("merged_at", { mode: "timestamp_ms" }),
+    problem: text("problem"),
+    sentPaths: text("sent_paths", { mode: "json" }).$type<string[]>().notNull().default([]),
+    checks: text("checks", { enum: CHECKS }),
+  },
+  (table) => [primaryKey({ columns: [table.projectId, table.repo] })],
+)
 
 export const invitation = sqliteTable(
   "invitation",

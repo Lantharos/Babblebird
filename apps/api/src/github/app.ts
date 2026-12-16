@@ -24,7 +24,7 @@ function pkcs8Pem(pem: string) {
 
 let signingKey: Promise<CryptoKey> | null = null
 
-async function appToken() {
+export async function appToken() {
   signingKey ??= importPKCS8(pkcs8Pem(env.GITHUB_APP_PRIVATE_KEY.replace(/\\n/g, "\n")), "RS256")
   const now = Math.floor(Date.now() / 1000)
   return new SignJWT({})

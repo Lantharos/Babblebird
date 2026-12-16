@@ -5,6 +5,7 @@ import { z } from "zod"
 import { maybeSignedIn, type ViewerVars } from "../auth/session.ts"
 import { db, type ProjectRow, schema } from "../db/core.ts"
 import { fail, readBody, readQuery } from "../lib/http.ts"
+import { linkedRepos } from "../repos/target.ts"
 import { stringsOf } from "../strings/client.ts"
 import { abilitiesOf, visibleProject } from "./access.ts"
 import {
@@ -56,6 +57,7 @@ projectRoutes.get("/:owner/:name", async (c) => {
   const viewer = c.get("viewer")
   const { project, member } = await visibleProject(c.req.param("owner"), c.req.param("name"), viewer)
   const languages = languagesProgress(project, project.languages)
+  const can = abilitiesOf(project, viewer, member)
   return c.json({
     ...summaryOf(project),
     sourceLang: project.sourceLang,
@@ -67,7 +69,16 @@ projectRoutes.get("/:owner/:name", async (c) => {
     delivery: project.delivery,
     whoTranslates: project.whoTranslates,
     role: member?.role ?? null,
-    can: abilitiesOf(project, viewer, member),
+    can,
+    linked: can.admin
+      ? (await linkedRepos(project.id)).map((repo) => ({
+          owner: repo.owner,
+          name: repo.name,
+          installed: repo.installationId !== null,
+          headSha: repo.headSha,
+          problem: repo.problem,
+        }))
+      : [],
   } satisfies Project)
 })
 

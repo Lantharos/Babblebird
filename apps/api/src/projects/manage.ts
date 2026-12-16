@@ -1,11 +1,14 @@
+import type { DeliveryStatus } from "@babblebird/protocol"
 import { eq } from "drizzle-orm"
 import { Hono } from "hono"
 import { maybeSignedIn, type ViewerVars } from "../auth/session.ts"
 import { db, schema } from "../db/core.ts"
 import { installationToken } from "../github/app.ts"
 import { fail } from "../lib/http.ts"
-import { query, queryOne, stringsOf } from "../strings/client.ts"
-import { scanHead } from "../sync/head.ts"
+import { linkedRepos } from "../repos/target.ts"
+import { query, stringsOf } from "../strings/client.ts"
+import { scan } from "../sync/jobs.ts"
+import { MAIN_REPO } from "../sync/layout/config.ts"
 import { abilitiesOf, PAUSED, visibleProject } from "./access.ts"
 
 export const manageRoutes = new Hono<ViewerVars>()
@@ -26,7 +29,7 @@ manageRoutes.post("/:owner/:name/sync", async (c) => {
   await installationToken(project.installationId).catch(() =>
     fail(409, "Babblebird isn't installed on this repository any more. Add it on GitHub again to reconnect."),
   )
-  await scanHead(project, { reason: "manual", by: c.get("viewer")?.name ?? null })
+  await scan(project.id, {}, { reason: "manual", by: c.get("viewer")?.name ?? null })
   return c.body(null, 202)
 })
 
@@ -41,19 +44,31 @@ manageRoutes.get("/:owner/:name/history", async (c) => {
 
 manageRoutes.get("/:owner/:name/delivery", async (c) => {
   const project = await asAdmin(c.req.param("owner"), c.req.param("name"), c.get("viewer"))
-  const [delivery, pending] = await Promise.all([
-    db.query.delivery.findFirst({ where: eq(schema.delivery.projectId, project.id) }),
-    queryOne<{ files: number }>(project, "SELECT count(*) files FROM pending"),
+  const [deliveries, linked, pending] = await Promise.all([
+    db.query.delivery.findMany({ where: eq(schema.delivery.projectId, project.id) }),
+    linkedRepos(project.id),
+    query<{ repo: string; files: number }>(
+      project,
+      "SELECT f.repo, count(*) files FROM pending p JOIN file f ON f.id = p.file_id GROUP BY f.repo",
+    ),
   ])
-  return c.json({
-    waitingFiles: pending?.files ?? 0,
-    pullNumber: delivery?.pullNumber ?? null,
-    sentAt: delivery?.sentAt?.getTime() ?? null,
-    mergedAt: delivery?.mergedAt?.getTime() ?? null,
-    closedAt: delivery?.closedAt?.getTime() ?? null,
-    checks: delivery?.checks ?? null,
-    problem: delivery?.problem ?? null,
-  })
+  const repos = [{ repo: MAIN_REPO, owner: project.owner, name: project.name }, ...linked]
+  return c.json(
+    repos.map(({ repo, owner, name }): DeliveryStatus => {
+      const delivery = deliveries.find((row) => row.repo === repo)
+      return {
+        owner,
+        name,
+        waitingFiles: pending.find((row) => row.repo === repo)?.files ?? 0,
+        pullNumber: delivery?.pullNumber ?? null,
+        sentAt: delivery?.sentAt?.getTime() ?? null,
+        mergedAt: delivery?.mergedAt?.getTime() ?? null,
+        closedAt: delivery?.closedAt?.getTime() ?? null,
+        checks: delivery?.checks ?? null,
+        problem: delivery?.problem ?? null,
+      }
+    }),
+  )
 })
 
 manageRoutes.delete("/:owner/:name", async (c) => {

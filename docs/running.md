@@ -19,7 +19,17 @@ cd apps/web && bun run dev
 bun tools/local-github/send.ts install
 ```
 
-`send.ts push <before> <after> --repo /tmp/luft.git` sends a push for a range of commits. The local server also takes commits, branches and pull requests, so sending translations back writes real commits into the bare repository. Sign-in codes show up in the API's log.
+`send.ts push <before> <after> --repo /tmp/luft.git` sends a push for a range of commits.
+
+To try areas from another repository, serve it too, named after the `repo` in `babblebird.toml`, and start it without the app if you like:
+
+```sh
+bun tools/local-github/server.ts --repo /tmp/luft.git --repo Lantharos/Roof=/tmp/roof.git --uninstalled Lantharos/Roof
+bun tools/local-github/send.ts add --name Roof
+bun tools/local-github/send.ts push <before> <after> --repo /tmp/roof.git --name Roof
+```
+
+`add` installs the app on that repository and tells Babblebird. `--writer Lantharos/Roof:<login>` gives someone write access to one repository only. The local server also takes commits, branches and pull requests, so sending translations back writes real commits into the bare repository. Sign-in codes show up in the API's log.
 
 ## On Cloudflare
 

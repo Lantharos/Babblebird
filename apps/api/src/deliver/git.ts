@@ -1,16 +1,9 @@
-import { GitHubError, github, maybe } from "../github/api.ts"
+import { GitHubError, github } from "../github/api.ts"
 import type { Repo } from "../github/repo.ts"
 
 export const BRANCH = "babblebird/translations"
 
 const path = (repo: Repo, rest: string) => `/repos/${repo.owner}/${repo.name}${rest}`
-
-export async function headOf(repo: Repo, branch: string) {
-  const ref = await maybe(
-    github<{ object: { sha: string } }>(path(repo, `/git/ref/heads/${branch}`), { token: repo.token }),
-  )
-  return ref?.object.sha ?? null
-}
 
 export async function commitFiles(
   repo: Repo,

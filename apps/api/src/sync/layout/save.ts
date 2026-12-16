@@ -13,6 +13,7 @@ interface AreaRow {
 
 interface FileRow {
   id: number
+  repo: string
   pattern: string
   area_id: number
   position: number
@@ -26,6 +27,10 @@ export interface SavedLayout {
   recount: Set<number>
 }
 
+export const fileKey = (repo: string, pattern: string) => `${repo}:${pattern}`
+
+const keyOf = (row: { repo: string; pattern: string }) => fileKey(row.repo, row.pattern)
+
 function removeFiles(db: Db, ids: number[]) {
   for (const id of ids) {
     removeSources(
@@ -38,28 +43,43 @@ function removeFiles(db: Db, ids: number[]) {
 }
 
 function movedFiles(db: Db, rows: FileRow[], detected: DetectedArea[], sourceLang: string) {
-  const patterns = new Set(rows.map((row) => row.pattern))
-  const arriving = detected.flatMap((area) => area.files).filter((file) => !patterns.has(file.pattern))
-  const leaving = rows.filter(
-    (row) => !detected.some((area) => area.files.some((file) => file.pattern === row.pattern)),
+  const keys = new Set(rows.map(keyOf))
+  const arriving = detected.flatMap((area) =>
+    (area.files ?? [])
+      .map((file) => ({ repo: area.repo, file }))
+      .filter(({ file }) => !keys.has(fileKey(area.repo, file.pattern))),
   )
-  if (!arriving.length || !leaving.length) return new Map<string, FileRow>()
+  const detectedKeys = new Set(
+    detected.flatMap((area) => (area.files ?? []).map((file) => fileKey(area.repo, file.pattern))),
+  )
+  const leaving = rows.filter((row) => !detectedKeys.has(keyOf(row)))
+  const moves: { repo: string; pattern: string; from: FileRow }[] = []
+  if (!arriving.length || !leaving.length) return moves
   const shas = db.all<{ file_id: number; sha: string }>(
     "SELECT file_id, sha FROM blob WHERE lang = ?1 AND file_id IN (SELECT value FROM json_each(?2))",
     sourceLang,
     JSON.stringify(leaving.map((row) => row.id)),
   )
   const bySha = new Map(shas.map((row) => [row.sha, leaving.find((file) => file.id === row.file_id)!]))
-  const moves = new Map<string, FileRow>()
-  for (const file of arriving) {
+  for (const { repo, file } of arriving) {
     const sha = file.langs.get(sourceLang)?.sha ?? ""
     const from = bySha.get(sha)
     if (from) {
-      moves.set(file.pattern, from)
+      moves.push({ repo, pattern: file.pattern, from })
       bySha.delete(sha)
     }
   }
   return moves
+}
+
+function keepUnread(db: Db, row: AreaRow, fileRows: Map<string, FileRow>, saved: SavedLayout) {
+  saved.areas.set(row.slug, row.id)
+  const kept = [...fileRows.values()].filter((file) => file.area_id === row.id)
+  for (const file of kept) {
+    fileRows.delete(keyOf(file))
+    for (const [lang] of db.rows<[string]>("SELECT lang FROM blob WHERE file_id = ?", file.id))
+      saved.present.add(`${file.id}:${lang}`)
+  }
 }
 
 function savedArea(db: Db, rows: Map<string, AreaRow>, area: DetectedArea, position: number) {
@@ -76,7 +96,8 @@ function savedArea(db: Db, rows: Map<string, AreaRow>, area: DetectedArea, posit
   }
   if (row.name !== area.name || row.position !== position)
     db.run("UPDATE area SET name = ?, position = ? WHERE id = ?", area.name, position, row.id)
-  if (!area.icon && row.icon_sha) db.run("UPDATE area SET icon = NULL, icon_sha = NULL WHERE id = ?", row.id)
+  if (area.files && !area.icon && row.icon_sha)
+    db.run("UPDATE area SET icon = NULL, icon_sha = NULL WHERE id = ?", row.id)
   return row
 }
 
@@ -86,14 +107,9 @@ export function saveLayout(db: Db, detected: DetectedArea[], sourceLang: string)
   )
   const fileRows = new Map(
     db
-      .all<FileRow>("SELECT id, pattern, area_id, position FROM file WHERE area_id > 0")
-      .map((row) => [row.pattern, row]),
+      .all<FileRow>("SELECT id, repo, pattern, area_id, position FROM file WHERE area_id > 0")
+      .map((row) => [keyOf(row), row]),
   )
-  for (const [pattern, from] of movedFiles(db, [...fileRows.values()], detected, sourceLang)) {
-    fileRows.delete(from.pattern)
-    db.run("UPDATE file SET pattern = ? WHERE id = ?", pattern, from.id)
-    fileRows.set(pattern, { ...from, pattern })
-  }
   const saved: SavedLayout = {
     areas: new Map(),
     files: new Map(),
@@ -101,28 +117,38 @@ export function saveLayout(db: Db, detected: DetectedArea[], sourceLang: string)
     icons: [],
     recount: new Set(),
   }
+  const unread = detected.filter((area) => area.files === null && areaRows.has(area.slug))
+  for (const area of unread) keepUnread(db, areaRows.get(area.slug)!, fileRows, saved)
+  for (const { repo, pattern, from } of movedFiles(db, [...fileRows.values()], detected, sourceLang)) {
+    fileRows.delete(keyOf(from))
+    db.run("UPDATE file SET repo = ?, pattern = ? WHERE id = ?", repo, pattern, from.id)
+    fileRows.set(fileKey(repo, pattern), { ...from, repo, pattern })
+  }
   let filePosition = 0
-  for (const [position, area] of detected.entries()) {
+  for (const [position, area] of detected.filter((area) => area.files || areaRows.has(area.slug)).entries()) {
     const row = savedArea(db, areaRows, area, position)
+    if (!area.files) continue
     saved.areas.set(area.slug, row.id)
     if (area.icon && area.icon.sha !== row.icon_sha) saved.icons.push({ areaId: row.id, entry: area.icon })
     for (const file of area.files) {
-      let fileRow = fileRows.get(file.pattern)
-      fileRows.delete(file.pattern)
+      const key = fileKey(area.repo, file.pattern)
+      let fileRow = fileRows.get(key)
+      fileRows.delete(key)
       if (!fileRow) {
         const { id } = db.one<{ id: number }>(
-          "INSERT INTO file (area_id, pattern, position) VALUES (?, ?, ?) RETURNING id",
+          "INSERT INTO file (area_id, repo, pattern, position) VALUES (?, ?, ?, ?) RETURNING id",
           row.id,
+          area.repo,
           file.pattern,
           filePosition,
         )!
-        fileRow = { id, pattern: file.pattern, area_id: row.id, position: filePosition }
+        fileRow = { id, repo: area.repo, pattern: file.pattern, area_id: row.id, position: filePosition }
       } else if (fileRow.area_id !== row.id || fileRow.position !== filePosition) {
         saved.recount.add(fileRow.area_id).add(row.id)
         db.run("UPDATE file SET area_id = ?, position = ? WHERE id = ?", row.id, filePosition, fileRow.id)
       }
       filePosition++
-      saved.files.set(file.pattern, fileRow.id)
+      saved.files.set(key, fileRow.id)
       for (const lang of file.langs.keys()) saved.present.add(`${fileRow.id}:${lang}`)
     }
   }

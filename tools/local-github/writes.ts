@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { git } from "./server.ts"
+import type { Git } from "./git.ts"
 
 type Route = [RegExp, string, (match: RegExpExecArray, request: Request) => Response | Promise<Response>]
 
@@ -14,12 +14,11 @@ interface Pull {
   closed: boolean
 }
 
-const pulls: Pull[] = []
 const json = (data: unknown, status = 200) => Response.json(data, { status })
-const exists = (ref: string) =>
+const exists = (git: Git, ref: string) =>
   Bun.spawnSync(["git", "-C", git.dir, "rev-parse", "--verify", "-q", ref]).exitCode === 0
 
-function writeTree(base: string, files: { path: string; content: string }[]) {
+function writeTree(git: Git, base: string, files: { path: string; content: string }[]) {
   const index = join(mkdtempSync(join(tmpdir(), "babblebird-index-")), "index")
   const env = { ...process.env, GIT_INDEX_FILE: index }
   const run = (args: string[], input?: string) => {
@@ -38,7 +37,7 @@ function writeTree(base: string, files: { path: string; content: string }[]) {
   return run(["write-tree"])
 }
 
-function squash(pull: Pull) {
+function squash(git: Git, pull: Pull) {
   const tree = git.text(["rev-parse", `${pull.head}^{tree}`]).trim()
   const parent = git.resolve(pull.base)
   const commit = git.text(["commit-tree", tree, "-p", parent, "-m", pull.title]).trim()
@@ -47,13 +46,14 @@ function squash(pull: Pull) {
   console.log(`merged #${pull.number} into ${pull.base} as ${commit}`)
 }
 
-export function writeRoutes(prefix: string): Route[] {
+export function writeRoutes(prefix: string, git: Git): Route[] {
+  const pulls: Pull[] = []
   return [
     [
       new RegExp(`^${prefix}/git/ref/heads/(.+)$`),
       "GET",
       (match) =>
-        exists(`refs/heads/${match[1]}`)
+        exists(git, `refs/heads/${match[1]}`)
           ? json({ object: { sha: git.resolve(`refs/heads/${match[1]}`) } })
           : json({ message: "Not Found" }, 404),
     ],
@@ -70,7 +70,7 @@ export function writeRoutes(prefix: string): Route[] {
           base_tree: string
           tree: { path: string; content: string }[]
         }
-        return json({ sha: writeTree(base_tree, tree) }, 201)
+        return json({ sha: writeTree(git, base_tree, tree) }, 201)
       },
     ],
     [
@@ -94,7 +94,7 @@ export function writeRoutes(prefix: string): Route[] {
       async (match, request) => {
         const { sha, force } = (await request.json()) as { sha: string; force: boolean }
         const ref = `refs/heads/${match[1]}`
-        if (!exists(ref)) return json({ message: "Reference does not exist" }, 422)
+        if (!exists(git, ref)) return json({ message: "Reference does not exist" }, 422)
         const fastForward =
           Bun.spawnSync(["git", "-C", git.dir, "merge-base", "--is-ancestor", ref, sha]).exitCode === 0
         if (!force && !fastForward) return json({ message: "Update is not a fast forward" }, 422)
@@ -150,7 +150,7 @@ export function writeRoutes(prefix: string): Route[] {
       (match) => {
         const pull = pulls.find((candidate) => candidate.number === Number(match[1]))
         if (!pull || pull.closed) return json({ message: "Not mergeable" }, 405)
-        squash(pull)
+        squash(git, pull)
         return json({ merged: true })
       },
     ],

@@ -71,6 +71,15 @@ export interface Project extends Omit<ProjectSummary, "languages" | "progress"> 
   whoTranslates: WhoTranslates
   role: Role | null
   can: Abilities
+  linked: LinkedRepo[]
+}
+
+export interface LinkedRepo {
+  owner: string
+  name: string
+  installed: boolean
+  headSha: string | null
+  problem: string | null
 }
 
 export interface Member {
@@ -93,6 +102,7 @@ export interface SyncEntry {
   id: number
   at: number
   sha: string
+  repo?: string | null
   reason?: "install" | "push" | "manual" | "automatic"
   message?: string | null
   by?: string | null
@@ -103,6 +113,8 @@ export interface SyncEntry {
 }
 
 export interface DeliveryStatus {
+  owner: string
+  name: string
   waitingFiles: number
   pullNumber: number | null
   sentAt: number | null

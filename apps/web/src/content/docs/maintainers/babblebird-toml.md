@@ -21,6 +21,11 @@ files = ["kestrel/ui/locales/{lang}/desktop.ftl"]
 name = "Website"
 files = ["web/site/locales/{lang}/*.ftl"]
 icon = "web/site/public/favicon.svg"
+
+[[areas]]
+name = "Taskbar"
+repo = "Lantharos/Roof"
+files = ["locales/{lang}/taskbar.ftl"]
 ```
 
 | Key                   | What it does                                                                                              |
@@ -37,9 +42,16 @@ icon = "web/site/public/favicon.svg"
 | `areas.name`          | The area's name.                                                                                          |
 | `areas.files`         | The files that belong to it. `{lang}` stands for the language folder; `*` and `**` work as usual.         |
 | `areas.icon`          | The area's icon. Without it, an area whose files all belong to one app or extension uses that one's icon. |
+| `areas.repo`          | Another repository the area's files live in, as `owner/name`. Its `files` and `icon` are paths there.     |
 
 ## Generated languages
 
 A generated language doesn't show up for translators. Whenever Babblebird sends a file in the language it's made from, the same commit carries that file again in the generated language, made from the whole file, so the two never drift apart. A transform Babblebird doesn't know stops `babblebird.toml` from being read, and the project's manage page says why.
+
+## Areas from other repositories
+
+A project can take areas from other repositories of the same owner, so one project covers an app whose parts live apart. Translators see one project; each area's strings stay in the repository they belong to. Install Babblebird on every repository named in `repo`; until then the manage page says which one is missing, and the areas it had keep their translations.
+
+Each repository is read on its own pushes and gets its own commit or pull request with its translations, sent the way the project is set to, with generated languages written into it too. Credits come from that repository's history, and people who can push to it review its areas. The glossary, `source`, `ignore` and generated languages come from this file only, and only files an area names are taken from another repository. Moving an area's files to another repository without changing their English keeps their translations.
 
 Files no area claims are grouped as described in [Areas and icons](/docs/areas-and-icons). Changes to `babblebird.toml` are picked up with the next push.

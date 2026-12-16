@@ -33,7 +33,7 @@ export interface GlossaryEntry {
 
 export function glossaryFile(db: Db, pattern: string): GlossaryFile {
   const { id } = db.one<{ id: number }>(
-    "INSERT INTO file (area_id, pattern, position) VALUES (0, ?, 0) ON CONFLICT (pattern) DO UPDATE SET area_id = 0 RETURNING id",
+    "INSERT INTO file (area_id, pattern, position) VALUES (0, ?, 0) ON CONFLICT (repo, pattern) DO UPDATE SET area_id = 0 RETURNING id",
     pattern,
   )!
   return {

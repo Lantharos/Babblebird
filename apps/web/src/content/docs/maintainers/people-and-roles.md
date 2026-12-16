@@ -1,6 +1,6 @@
 # People and roles
 
-Everyone who can push to the repository on GitHub is a maintainer in Babblebird on their own; nobody has to add them. Maintainers manage the project on its manage page, reached from **Your projects** or the **Manage** button on the project.
+Everyone who can push to the repository on GitHub is a maintainer in Babblebird on their own; nobody has to add them. People who can push to a repository the project takes [areas from](/docs/babblebird-toml) review those areas. Maintainers manage the project on its manage page, reached from **Your projects** or the **Manage** button on the project.
 
 ## Who can translate
 

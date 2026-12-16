@@ -25,7 +25,8 @@
               <p class="text-[16px] font-medium">{titleOf(entry)}</p>
               <p class="mt-0.5 text-[14px] text-ink-soft">{changesOf(entry)}</p>
               <p class="mt-1 text-small text-ink-muted">
-                <a href="https://github.com/{project.owner}/{project.name}/commit/{entry.sha}" class="font-mono hover:text-ink">{entry.sha.slice(0, 7)}</a>
+                {#if entry.repo}{entry.repo} ·{/if}
+                <a href="https://github.com/{entry.repo ?? `${project.owner}/${project.name}`}/commit/{entry.sha}" class="font-mono hover:text-ink">{entry.sha.slice(0, 7)}</a>
                 {#if entry.by}· {entry.by}{/if} · {when(entry.at)}
               </p>
             </li>

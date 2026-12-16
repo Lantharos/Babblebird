@@ -1,34 +1,28 @@
 import { readFile } from "@babblebird/fluent"
 import { eq, sql } from "drizzle-orm"
 import { db, type ProjectRow, schema } from "../db/core.ts"
-import { installationToken } from "../github/app.ts"
-import { type Repo, readBlobs } from "../github/repo.ts"
+import { readBlobs } from "../github/repo.ts"
 import type { StringsPayload } from "../notices/mails.ts"
 import { queueNotices, translatorsOf } from "../notices/queue.ts"
+import { targetOf } from "../repos/target.ts"
 import { stringsOf } from "../strings/client.ts"
 import { blameCredits } from "./import/credits.ts"
 import type { SyncJob } from "./jobs.ts"
 
 type AreaJob = Extract<SyncJob, { kind: "area" }>
 
-export async function repoOf(project: ProjectRow): Promise<Repo> {
-  return { owner: project.owner, name: project.name, token: await installationToken(project.installationId) }
-}
-
 export async function syncArea(job: AreaJob) {
   const project = await db.query.project.findFirst({ where: eq(schema.project.id, job.projectId) })
   if (!project || project.state === "removed" || project.pausedAt) return null
-  const repo = await repoOf(project)
+  const repo = await targetOf(project, job.repo)
   const texts = await readBlobs(repo, job.blobs)
   const unitsOf = (sha: string) => readFile(texts.get(sha)!).units
   const targets = job.blobs.filter((blob) => blob.lang !== project.sourceLang)
-  const credits = job.fresh
-    ? await blameCredits(
-        repo,
-        job.sha,
-        targets.map((blob) => ({ path: blob.path, text: texts.get(blob.sha)! })),
-      )
-    : null
+  const credits = await blameCredits(
+    repo,
+    job.sha,
+    targets.filter((blob) => blob.fresh).map((blob) => ({ path: blob.path, text: texts.get(blob.sha)! })),
+  )
   const { usage, added } = await stringsOf(project).applyArea({
     areaId: job.areaId,
     sources: job.blobs
@@ -38,7 +32,7 @@ export async function syncArea(job: AreaJob) {
       fileId: blob.fileId,
       lang: blob.lang,
       units: unitsOf(blob.sha),
-      credits: credits?.get(blob.path) ?? new Map(),
+      credits: credits.get(blob.path) ?? new Map(),
     })),
     credit: job.credit,
     blobs: job.blobs.map((blob) => [blob.fileId, blob.lang, blob.sha]),

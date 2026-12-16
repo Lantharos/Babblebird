@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseArgs } from "node:util"
-import { Git } from "./git.ts"
+import { Git, repoIdOf } from "./git.ts"
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -16,7 +16,8 @@ const { values, positionals } = parseArgs({
 
 const vars = readFileSync(join(import.meta.dir, "../../apps/api/.dev.vars"), "utf8")
 const secret = /^GITHUB_WEBHOOK_SECRET=(.*)$/m.exec(vars)![1]!.trim()
-const repository = { id: 4242, name: values.name, full_name: `${values.owner}/${values.name}` }
+const fullName = `${values.owner}/${values.name}`
+const repository = { id: repoIdOf(fullName), name: values.name, full_name: fullName }
 const installation = { id: 1, account: { login: values.owner } }
 
 async function deliver(event: string, payload: unknown) {
@@ -77,7 +78,15 @@ function pushOf(git: Git, before: string, after: string) {
 const [command, ...rest] = positionals
 if (command === "install")
   await deliver("installation", { action: "created", installation, repositories: [repository] })
-else if (command === "push") {
+else if (command === "add") {
+  await fetch(`${values.github}/_local/install/${fullName}`, { method: "POST" })
+  await deliver("installation_repositories", {
+    action: "added",
+    installation,
+    repositories_added: [repository],
+    repositories_removed: [],
+  })
+} else if (command === "push") {
   const git = new Git(values.repo!)
   await deliver("push", pushOf(git, git.resolve(rest[0]!), git.resolve(rest[1]!)))
 } else if (command === "pull") {
@@ -96,4 +105,6 @@ else if (command === "push") {
     repository,
   })
 } else
-  console.log("Usage: send.ts install | push <before> <after> --repo <dir> | pull <number> merged|closed")
+  console.log(
+    "Usage: send.ts install | add | push <before> <after> --repo <dir> | pull <number> merged|closed  [--owner <owner> --name <name>]",
+  )

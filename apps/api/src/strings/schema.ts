@@ -201,4 +201,17 @@ export const STRINGS_SCHEMA = [
     by TEXT NOT NULL,
     PRIMARY KEY (source_id, lang)
   ) WITHOUT ROWID;`,
+  `CREATE TABLE file_next (
+    id INTEGER PRIMARY KEY,
+    area_id INTEGER NOT NULL,
+    repo TEXT NOT NULL DEFAULT '',
+    pattern TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    UNIQUE (repo, pattern)
+  );
+
+  INSERT INTO file_next (id, area_id, pattern, position) SELECT id, area_id, pattern, position FROM file;
+  DROP TABLE file;
+  ALTER TABLE file_next RENAME TO file;
+  CREATE INDEX file_area ON file (area_id, position);`,
 ]

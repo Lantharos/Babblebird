@@ -11,6 +11,8 @@ const languageTag = z.string().transform((tag, context) => {
   return found ?? tag
 })
 
+const REPOSITORY = /^[\w.-]+\/[\w.-]+$/
+
 const DEFAULT_IGNORE = ["**/node_modules/**", "**/fixtures/**", "**/dist/**", "**/build/**", "**/vendor/**"]
 
 const schema = z.object({
@@ -20,7 +22,12 @@ const schema = z.object({
   icon: z.string().optional(),
   areas: z
     .array(
-      z.object({ name: z.string().min(1), files: z.array(z.string()).min(1), icon: z.string().optional() }),
+      z.object({
+        name: z.string().min(1),
+        files: z.array(z.string()).min(1),
+        icon: z.string().optional(),
+        repo: z.string().regex(REPOSITORY, "repo must look like owner/name").optional(),
+      }),
     )
     .default([]),
   generated: z
@@ -39,6 +46,15 @@ const schema = z.object({
 })
 
 export type Config = z.infer<typeof schema> & { problem: string | null }
+
+export const MAIN_REPO = ""
+
+export const repoOfArea = (area: Config["areas"][number]) => area.repo?.toLowerCase() ?? MAIN_REPO
+
+export function linkedRepos(config: Config) {
+  const named = new Map(config.areas.flatMap((area) => (area.repo ? [[repoOfArea(area), area.repo]] : [])))
+  return [...named].map(([key, fullName]) => ({ key, fullName }))
+}
 
 export function readConfig(text: string | undefined): Config {
   const fallback = { ...schema.parse({}), problem: null }

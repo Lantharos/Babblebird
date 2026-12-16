@@ -6,13 +6,14 @@ export interface AreaBlob {
   sha: string
   path: string
   size: number
+  fresh: boolean
 }
 
 export type SyncJob =
   | {
       kind: "scan"
       projectId: string
-      sha: string
+      heads: Record<string, string>
       credit: string | null
       reason: SyncReason
       message: string | null
@@ -22,10 +23,10 @@ export type SyncJob =
       kind: "area"
       projectId: string
       areaId: number
+      repo: string
       sha: string
       blobs: AreaBlob[]
       credit: string | null
-      fresh: boolean
     }
 
 const BLOBS_PER_JOB = 400
@@ -39,11 +40,11 @@ export interface ScanOptions {
   by?: string | null
 }
 
-export function scan(projectId: string, sha: string, options: ScanOptions) {
+export function scan(projectId: string, heads: Record<string, string>, options: ScanOptions) {
   return env.SYNC.send({
     kind: "scan",
     projectId,
-    sha,
+    heads,
     reason: options.reason,
     credit: options.credit ?? null,
     message: options.message ?? null,

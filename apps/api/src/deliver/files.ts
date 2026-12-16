@@ -11,6 +11,7 @@ import { REPOSITORY_VALUE } from "../sync/apply/translations.ts"
 export interface PendingFile {
   file_id: number
   lang: string
+  repo: string
   pattern: string
   since: number
   changed: number
@@ -18,7 +19,7 @@ export interface PendingFile {
 
 export function pendingFiles(db: Db) {
   return db.all<PendingFile>(
-    "SELECT p.file_id, p.lang, f.pattern, p.since, p.changed FROM pending p JOIN file f ON f.id = p.file_id",
+    "SELECT p.file_id, p.lang, f.repo, f.pattern, p.since, p.changed FROM pending p JOIN file f ON f.id = p.file_id",
   )
 }
 
@@ -65,13 +66,15 @@ export function withGenerated(built: BuiltFile[], generated: GeneratedLanguage[]
   ])
 }
 
-export function translators(db: Db, files: PendingFile[], since: number) {
+export function translators(db: Db, repo: string, files: PendingFile[], since: number) {
   return db
     .all<{ user_id: string }>(
       `SELECT DISTINCT a.user_id FROM activity a WHERE a.at >= ?1 AND a.user_id IS NOT NULL
-       AND a.lang IN (SELECT value FROM json_each(?2))`,
+       AND a.lang IN (SELECT value FROM json_each(?2))
+       AND (a.source_id IS NULL AND ?3 = '' OR a.source_id IN (SELECT s.id FROM source s JOIN file f ON f.id = s.file_id WHERE f.repo = ?3))`,
       since,
       JSON.stringify([...new Set(files.map((file) => file.lang))]),
+      repo,
     )
     .map((row) => row.user_id)
 }

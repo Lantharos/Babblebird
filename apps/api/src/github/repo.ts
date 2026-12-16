@@ -1,4 +1,4 @@
-import { github, graphql } from "./api.ts"
+import { github, graphql, maybe } from "./api.ts"
 
 export interface Repo {
   owner: string
@@ -102,4 +102,13 @@ export async function readPaths(repo: Repo, sha: string, paths: string[]) {
       texts.set(path, data.repository[`b${position}`]?.text ?? "")
   }
   return texts
+}
+
+export async function headOf(repo: Repo, branch: string) {
+  const ref = await maybe(
+    github<{ object: { sha: string } }>(`/repos/${repo.owner}/${repo.name}/git/ref/heads/${branch}`, {
+      token: repo.token,
+    }),
+  )
+  return ref?.object.sha ?? null
 }

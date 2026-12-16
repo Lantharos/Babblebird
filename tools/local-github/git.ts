@@ -43,3 +43,10 @@ export class Git {
     return this.text(["rev-parse", ref]).trim()
   }
 }
+
+export function repoIdOf(fullName: string) {
+  return Number.parseInt(
+    new Bun.CryptoHasher("sha1").update(fullName.toLowerCase()).digest("hex").slice(0, 7),
+    16,
+  )
+}

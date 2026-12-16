@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Project } from "@babblebird/protocol"
+  import { GITHUB_INSTALL_URL, type Project } from "@babblebird/protocol"
   import History from "@lucide/svelte/icons/history"
   import RefreshCw from "@lucide/svelte/icons/refresh-cw"
   import { api } from "#lib/api/client.ts"
@@ -53,6 +53,13 @@
           <a href="https://github.com/{project.owner}/{project.name}/commit/{project.headSha}" class="font-mono text-[14px] hover:text-ink">{project.headSha.slice(0, 7)}</a></span>{/if}
     </p>
   {/if}
+  {#each project.linked as repo (repo.name)}
+    <p class="mt-1 text-body {repo.problem ? 'text-caution' : 'text-ink-soft'}">
+      {#if repo.problem}{repo.problem}{#if !repo.installed && repo.owner.toLowerCase() === project.owner.toLowerCase()}
+          <a href={GITHUB_INSTALL_URL} class="link">Add it on GitHub</a>{/if}{:else}{repo.owner}/{repo.name}{#if repo.headSha}, at
+          <a href="https://github.com/{repo.owner}/{repo.name}/commit/{repo.headSha}" class="font-mono text-[14px] hover:text-ink">{repo.headSha.slice(0, 7)}</a>{/if}{/if}
+    </p>
+  {/each}
   <div class="mt-4 flex flex-wrap gap-2">
     <button type="button" class="button button-sm button-quiet" disabled={syncing !== null} onclick={sync}><RefreshCw class="size-4 {syncing ? 'animate-spin' : ''}" />Sync now</button>
     <button type="button" class="button button-sm button-quiet" onclick={() => (open = true)}><History class="size-4" />Sync history</button>

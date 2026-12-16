@@ -9,7 +9,7 @@
   import Section from "./Section.svelte"
 
   let { project, onchange }: { project: Project; onchange: () => void } = $props()
-  const status = $derived(resource<DeliveryStatus>(`${projectPath(project.owner, project.name)}/delivery`))
+  const status = $derived(resource<DeliveryStatus[]>(`${projectPath(project.owner, project.name)}/delivery`))
   let open = $state(false)
   let chosen = $state<Delivery>("off")
   let saving = $state(false)
@@ -42,21 +42,22 @@
 
 <Section title="Sending translations back" text="How translations made here reach {project.name}.">
   <p class="text-[16px] font-medium">{current.label}</p>
-  {#if status.data}
-    {@const state = status.data}
+  {#each status.data ?? [] as state (state.name)}
+    {@const repo = `${state.owner}/${state.name}`}
+    {@const label = status.data!.length > 1 ? `${repo}: ` : ""}
     {#if state.problem}
-      <p class="mt-1 max-w-md text-body leading-relaxed text-caution">{state.problem}</p>
+      <p class="mt-1 max-w-md text-body leading-relaxed text-caution">{label}{state.problem}</p>
     {:else if project.delivery !== "off" && state.pullNumber && !state.mergedAt}
       <p class="mt-1 text-body {state.checks === 'failed' ? 'text-caution' : 'text-ink-soft'}">
-        <a href="https://github.com/{project.owner}/{project.name}/pull/{state.pullNumber}" class="link">Pull request #{state.pullNumber}</a>
+        {label}<a href="https://github.com/{repo}/pull/{state.pullNumber}" class="link">Pull request #{state.pullNumber}</a>
         {pullState(state.checks)}
       </p>
     {:else if state.waitingFiles}
-      <p class="mt-1 text-body text-ink-soft">{state.waitingFiles === 1 ? "1 file is" : `${state.waitingFiles} files are`} waiting to be sent</p>
+      <p class="mt-1 text-body text-ink-soft">{label}{state.waitingFiles === 1 ? "1 file is" : `${state.waitingFiles} files are`} waiting to be sent</p>
     {:else if state.mergedAt}
-      <p class="mt-1 text-body text-ink-soft">Everything is in the repository</p>
+      <p class="mt-1 text-body text-ink-soft">{label}Everything is in the repository</p>
     {/if}
-  {/if}
+  {/each}
   <button type="button" class="button button-sm button-quiet mt-4" onclick={edit}>Change</button>
 </Section>
 
@@ -65,7 +66,7 @@
   <div class="mt-5"><Choices bind:value={chosen} options={deliveries} label="Sending translations back" /></div>
   {#if startsSending}
     <p class="mt-5 text-[14px] leading-relaxed text-caution">
-      Babblebird starts writing to {project.owner}/{project.name}. Turn off other tools that edit these files first.
+      Babblebird starts writing to {[`${project.owner}/${project.name}`, ...project.linked.map((repo) => `${repo.owner}/${repo.name}`)].join(", ")}. Turn off other tools that edit these files first.
     </p>
   {/if}
   {#snippet actions()}

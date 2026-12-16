@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Project } from "@babblebird/protocol"
+  import { GITHUB_INSTALL_URL, type Project } from "@babblebird/protocol"
   import Settings2 from "@lucide/svelte/icons/settings-2"
   import GitHubMark from "#lib/ui/GitHubMark.svelte"
   import { page } from "$app/state"
@@ -33,6 +33,12 @@
 {:else if project.state === "failed" && project.problem && project.can.admin}
   <p class="mt-4 text-body text-danger">The last sync didn’t work: {project.problem}</p>
 {/if}
+{#each project.linked.filter((repo) => repo.problem) as repo (repo.name)}
+  <p class="mt-4 max-w-2xl text-body text-caution">
+    {repo.problem}
+    {#if !repo.installed && repo.owner.toLowerCase() === project.owner.toLowerCase()}<a href={GITHUB_INSTALL_URL} class="link">Add it on GitHub</a>{/if}
+  </p>
+{/each}
 <nav class="mt-8 flex gap-1" aria-label="Project">
   {#each tabs as tab}
     <a href={tab.href} aria-current={tab.active ? "page" : undefined} class="rounded-full px-4 py-1.5 text-body font-medium transition-colors {tab.active ? 'bg-ink text-canvas' : 'text-ink-soft hover:bg-well'}">{tab.label}</a>

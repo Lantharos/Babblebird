@@ -5,6 +5,7 @@ import { db, type ProjectRow, schema } from "../db/core.ts"
 import { github, maybe } from "../github/api.ts"
 import { installationToken } from "../github/app.ts"
 import { fail } from "../lib/http.ts"
+import { linkedRepos } from "../repos/target.ts"
 
 export type MemberRow = typeof schema.member.$inferSelect
 
@@ -24,19 +25,43 @@ export async function findProject(owner: string, name: string) {
   return project
 }
 
-async function githubRole(project: ProjectRow, login: string): Promise<Role | null> {
-  const token = await installationToken(project.installationId)
+interface GitHubRole {
+  role: Role
+  areas: string[] | null
+}
+
+async function permissionOn(repo: { owner: string; name: string; installationId: number }, login: string) {
+  const token = await installationToken(repo.installationId)
   const found = await maybe(
     github<{ permission: string }>(
-      `/repos/${project.owner}/${project.name}/collaborators/${encodeURIComponent(login)}/permission`,
-      {
-        token,
-      },
+      `/repos/${repo.owner}/${repo.name}/collaborators/${encodeURIComponent(login)}/permission`,
+      { token },
     ),
   )
-  if (!found) return null
-  if (WRITE.has(found.permission)) return "admin"
-  return project.private && found.permission === "read" ? "translator" : null
+  return found?.permission ?? null
+}
+
+async function linkedRole(project: ProjectRow, login: string): Promise<GitHubRole | null> {
+  const linked = (await linkedRepos(project.id)).filter((repo) => repo.installationId && repo.areas.length)
+  const permissions = await Promise.all(
+    linked.map(async (repo) => ({
+      areas: repo.areas,
+      permission: await permissionOn({ ...repo, installationId: repo.installationId! }, login),
+    })),
+  )
+  const areasWith = (allowed: (permission: string | null) => boolean) =>
+    permissions.filter(({ permission }) => allowed(permission)).flatMap(({ areas }) => areas)
+  const reviews = areasWith((permission) => WRITE.has(permission ?? ""))
+  if (reviews.length) return { role: "reviewer", areas: reviews }
+  const translates = project.private ? areasWith((permission) => permission === "read") : []
+  return translates.length ? { role: "translator", areas: translates } : null
+}
+
+async function githubRole(project: ProjectRow, login: string): Promise<GitHubRole | null> {
+  const permission = await permissionOn(project, login)
+  if (permission && WRITE.has(permission)) return { role: "admin", areas: null }
+  if (project.private && permission === "read") return { role: "translator", areas: null }
+  return linkedRole(project, login)
 }
 
 export async function membershipOf(project: ProjectRow, viewer: Viewer | null) {
@@ -48,15 +73,15 @@ export async function membershipOf(project: ProjectRow, viewer: Viewer | null) {
   if (member && Date.now() - (member.checkedAt?.getTime() ?? 0) < RECHECK_MS) return member
   const user = await db.query.user.findFirst({ where: eq(schema.user.id, viewer.id) })
   if (!user?.githubLogin) return member ?? null
-  const role = await githubRole(project, user.githubLogin)
-  if (!role) {
+  const found = await githubRole(project, user.githubLogin)
+  if (!found) {
     if (member)
       await db
         .delete(schema.member)
         .where(and(eq(schema.member.projectId, project.id), eq(schema.member.userId, viewer.id)))
     return null
   }
-  const values = { role, fromGithub: true, checkedAt: new Date(), languages: null, areas: null }
+  const values = { ...found, fromGithub: true, checkedAt: new Date(), languages: null }
   const [saved] = await db
     .insert(schema.member)
     .values({ projectId: project.id, userId: viewer.id, ...values })

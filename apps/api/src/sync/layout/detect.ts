@@ -1,5 +1,5 @@
 import type { TreeEntry } from "../../github/repo.ts"
-import type { Config } from "./config.ts"
+import { type Config, MAIN_REPO, repoOfArea } from "./config.ts"
 import { globPattern, matchesAny } from "./glob.ts"
 import { canonical } from "./lang.ts"
 import { MANIFESTS, type Manifest } from "./manifests.ts"
@@ -12,8 +12,14 @@ export interface DetectedFile {
 export interface DetectedArea {
   slug: string
   name: string
+  repo: string
   icon: TreeEntry | null
-  files: DetectedFile[]
+  files: DetectedFile[] | null
+}
+
+export interface RepoTree {
+  tree: TreeEntry[]
+  manifests: Map<string, Manifest>
 }
 
 const LOCALE_FILE = /^(?:(.*)\/)?locales\/([A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*)\/([^/]+\.ftl)$/
@@ -76,9 +82,10 @@ export function slugOf(name: string) {
 
 interface Draft {
   name: string
+  repo: string
   qualifier: string | null
   icon: string | null
-  files: DetectedFile[]
+  files: DetectedFile[] | null
 }
 
 function automatic(files: DetectedFile[], paths: Set<string>, manifests: Map<string, Manifest>) {
@@ -91,11 +98,12 @@ function automatic(files: DetectedFile[], paths: Set<string>, manifests: Map<str
       const dir = owner.slice(0, Math.max(0, owner.lastIndexOf("/")))
       const draft = owned.get(owner) ?? {
         name: manifest?.name ?? titled(lastFolder(dir)),
+        repo: MAIN_REPO,
         qualifier: null,
         icon: manifest?.icon ?? null,
         files: [],
       }
-      draft.files.push(file)
+      draft.files!.push(file)
       owned.set(owner, draft)
     } else {
       const root = rootOf(file.pattern)
@@ -107,6 +115,7 @@ function automatic(files: DetectedFile[], paths: Set<string>, manifests: Map<str
     if (group.length === 1)
       drafts.push({
         name: titled(lastFolder(root || "translations")),
+        repo: MAIN_REPO,
         qualifier: parentFolder(root) || null,
         icon: null,
         files: group,
@@ -115,6 +124,7 @@ function automatic(files: DetectedFile[], paths: Set<string>, manifests: Map<str
       for (const file of group)
         drafts.push({
           name: titled(file.pattern.slice(file.pattern.lastIndexOf("/") + 1)),
+          repo: MAIN_REPO,
           qualifier: lastFolder(root) || null,
           icon: null,
           files: [file],
@@ -152,35 +162,48 @@ export function projectIcon(tree: TreeEntry[], config: Config) {
   return path ? (byPath.get(path) ?? null) : null
 }
 
-export function detectAreas(
-  tree: TreeEntry[],
-  config: Config,
-  manifests: Map<string, Manifest>,
-): DetectedArea[] {
-  const byPath = new Map(tree.map((entry) => [entry.path, entry]))
-  const paths = new Set(byPath.keys())
-  let files = localeFiles(tree, config)
-  const configured: Draft[] = config.areas.map((area) => {
+function configuredAreas(repos: Map<string, RepoTree>, config: Config) {
+  const unclaimed = new Map([...repos].map(([repo, { tree }]) => [repo, localeFiles(tree, config)]))
+  const drafts: Draft[] = config.areas.map((area) => {
+    const repo = repoOfArea(area)
+    const files = unclaimed.get(repo)
+    if (!files) return { name: area.name, repo, qualifier: null, icon: null, files: null }
     const claimed = files.filter((file) => area.files.some((glob) => globPattern(glob).test(file.pattern)))
-    files = files.filter((file) => !claimed.includes(file))
+    unclaimed.set(
+      repo,
+      files.filter((file) => !claimed.includes(file)),
+    )
+    const { tree, manifests } = repos.get(repo)!
+    const paths = new Set(tree.map((entry) => entry.path))
     const owners = new Set(claimed.map((file) => manifestOwner(file.pattern, paths)))
     const [owner] = owners
     const ownIcon = owners.size === 1 && owner ? (manifests.get(owner)?.icon ?? null) : null
-    return { name: area.name, qualifier: null, icon: area.icon ?? ownIcon, files: claimed }
+    return { name: area.name, repo, qualifier: null, icon: area.icon ?? ownIcon, files: claimed }
   })
-  const found = automatic(files, paths, manifests).sort((a, b) => a.name.localeCompare(b.name))
+  return { drafts: drafts.filter((draft) => draft.files?.length !== 0), leftover: unclaimed.get(MAIN_REPO)! }
+}
+
+export function detectAreas(repos: Map<string, RepoTree>, config: Config): DetectedArea[] {
+  const main = repos.get(MAIN_REPO)!
+  const { drafts, leftover } = configuredAreas(repos, config)
+  const found = automatic(leftover, new Set(main.tree.map((entry) => entry.path)), main.manifests).sort(
+    (a, b) => a.name.localeCompare(b.name),
+  )
   distinctNames(found)
+  const entries = new Map(
+    [...repos].map(([repo, { tree }]) => [repo, new Map(tree.map((entry) => [entry.path, entry]))]),
+  )
   const slugs = new Set<string>()
-  return [...configured.filter((draft) => draft.files.length), ...found].map((draft) => {
+  return [...drafts, ...found].map((draft) => {
     let slug = slugOf(draft.name)
     for (let index = 2; slugs.has(slug); index++) slug = `${slugOf(draft.name)}-${index}`
     slugs.add(slug)
-    const icon = draft.icon
     return {
       slug,
       name: draft.name,
-      icon: icon ? (byPath.get(icon) ?? null) : null,
-      files: draft.files.sort((a, b) => a.pattern.localeCompare(b.pattern)),
+      repo: draft.repo,
+      icon: draft.icon ? (entries.get(draft.repo)?.get(draft.icon) ?? null) : null,
+      files: draft.files?.sort((a, b) => a.pattern.localeCompare(b.pattern)) ?? null,
     }
   })
 }

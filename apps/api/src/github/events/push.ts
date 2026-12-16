@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers"
 import { eq } from "drizzle-orm"
 import { db, schema } from "../../db/core.ts"
 import type { DeliverJob } from "../../deliver/deliver.ts"
+import { ownersOf } from "../../repos/owners.ts"
 import { creditOf } from "../../sync/import/credits.ts"
 import { scan } from "../../sync/jobs.ts"
 
@@ -41,42 +42,45 @@ export function pushCredit(commits: PushCommit[]) {
   return creditOf(commits.flatMap(authorsOf))
 }
 
-export async function handlePush(push: Push) {
-  if (push.deleted) return
-  const project = await db.query.project.findFirst({ where: eq(schema.project.repoId, push.repository.id) })
-  if (
-    !project ||
-    project.state === "removed" ||
-    project.pausedAt ||
-    push.ref !== `refs/heads/${project.defaultBranch}`
-  )
-    return
+function isRelevant(push: Push, state: string) {
   const truncated = push.size !== undefined && push.size > push.commits.length
-  const relevant =
+  return (
     truncated ||
     push.forced ||
     !push.commits.length ||
-    project.state === "failed" ||
+    state === "failed" ||
     push.commits.some((commit) =>
       [...commit.added, ...commit.removed, ...commit.modified].some((path) => RELEVANT.test(path)),
     )
-  const head = push.commits.at(-1)
-  if (relevant)
-    await scan(project.id, push.after, {
-      reason: "push",
-      credit: pushCredit(push.commits),
-      message: head?.message.split("\n")[0] ?? null,
-      by: push.sender?.login ?? push.pusher?.name ?? null,
-    })
-  await recheckOpenPull(project)
+  )
+}
+
+export async function handlePush(push: Push) {
+  if (push.deleted) return
+  for (const { project, key, branch } of await ownersOf(push.repository.id)) {
+    if (project.state === "removed" || project.pausedAt || push.ref !== `refs/heads/${branch}`) continue
+    const head = push.commits.at(-1)
+    if (isRelevant(push, project.state))
+      await scan(
+        project.id,
+        { [key]: push.after },
+        {
+          reason: "push",
+          credit: pushCredit(push.commits),
+          message: head?.message.split("\n")[0] ?? null,
+          by: push.sender?.login ?? push.pusher?.name ?? null,
+        },
+      )
+    await recheckOpenPull(project)
+  }
 }
 
 const RECHECK_AFTER_SECONDS = 20
 
 async function recheckOpenPull(project: { id: string; delivery: string }) {
   if (project.delivery === "off") return
-  const delivery = await db.query.delivery.findFirst({ where: eq(schema.delivery.projectId, project.id) })
-  if (!delivery?.pullNumber || delivery.mergedAt || delivery.closedAt) return
+  const deliveries = await db.query.delivery.findMany({ where: eq(schema.delivery.projectId, project.id) })
+  if (!deliveries.some((delivery) => delivery.pullNumber && !delivery.mergedAt && !delivery.closedAt)) return
   await env.DELIVER.send({ projectId: project.id } satisfies DeliverJob, {
     delaySeconds: RECHECK_AFTER_SECONDS,
   })

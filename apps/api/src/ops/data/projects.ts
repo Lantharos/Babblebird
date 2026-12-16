@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, like, or, type SQL } from "d
 import { db, schema } from "../../db/core.ts"
 import { languagesProgress } from "../../projects/progress.ts"
 import { query, queryOne } from "../../strings/client.ts"
+import { MAIN_REPO } from "../../sync/layout/config.ts"
 
 const TRANSLATORS = 50
 const READS = 10
@@ -16,7 +17,10 @@ function projectQuery() {
     })
     .from(schema.project)
     .leftJoin(schema.installation, eq(schema.installation.id, schema.project.installationId))
-    .leftJoin(schema.delivery, eq(schema.delivery.projectId, schema.project.id))
+    .leftJoin(
+      schema.delivery,
+      and(eq(schema.delivery.projectId, schema.project.id), eq(schema.delivery.repo, MAIN_REPO)),
+    )
 }
 
 type Row = Awaited<ReturnType<ReturnType<typeof projectQuery>["execute"]>>[number]

@@ -1,8 +1,9 @@
-import { eq, inArray, sql } from "drizzle-orm"
+import { and, eq, inArray, ne, sql } from "drizzle-orm"
 import { db, schema } from "../../db/core.ts"
 import { randomId } from "../../lib/ids.ts"
 import { republish } from "../../strings/client.ts"
 import { scan } from "../../sync/jobs.ts"
+import { MAIN_REPO } from "../../sync/layout/config.ts"
 import { github, maybe } from "../api.ts"
 import { installationToken } from "../app.ts"
 
@@ -17,9 +18,22 @@ interface RepoDetails {
 
 export const slugOf = (owner: string, name: string) => `${owner}/${name}`.toLowerCase()
 
+async function claimedBy(fullName: string) {
+  return db
+    .select({ id: schema.linkedRepo.projectId })
+    .from(schema.linkedRepo)
+    .innerJoin(schema.project, eq(schema.project.id, schema.linkedRepo.projectId))
+    .where(and(eq(schema.linkedRepo.repo, fullName.toLowerCase()), ne(schema.project.state, "removed")))
+}
+
 export async function addRepositories(installationId: number, repos: { full_name: string }[]) {
   const token = await installationToken(installationId)
   for (const { full_name } of repos) {
+    const claiming = await claimedBy(full_name)
+    if (claiming.length) {
+      for (const project of claiming) await scan(project.id, {}, { reason: "install" })
+      continue
+    }
     const repo = await github<RepoDetails>(`/repos/${full_name}`, { token })
     const branch = await maybe(
       github<{ commit: { sha: string } }>(
@@ -43,7 +57,7 @@ export async function addRepositories(installationId: number, repos: { full_name
       .onConflictDoUpdate({ target: schema.project.repoId, set: values })
       .returning({ id: schema.project.id })
     await republish([saved!])
-    if (branch) await scan(saved!.id, branch.commit.sha, { reason: "install" })
+    if (branch) await scan(saved!.id, { [MAIN_REPO]: branch.commit.sha }, { reason: "install" })
   }
 }
 
@@ -74,17 +88,25 @@ export async function missingRepositories(installationId: number) {
 }
 
 export async function removeRepositories(repoIds: number[]) {
-  if (repoIds.length)
-    await republish(
-      await db
-        .update(schema.project)
-        .set({ state: "removed" })
-        .where(inArray(schema.project.repoId, repoIds))
-        .returning({ id: schema.project.id }),
-    )
+  if (!repoIds.length) return
+  await db
+    .update(schema.linkedRepo)
+    .set({ installationId: null })
+    .where(inArray(schema.linkedRepo.repoId, repoIds))
+  await republish(
+    await db
+      .update(schema.project)
+      .set({ state: "removed" })
+      .where(inArray(schema.project.repoId, repoIds))
+      .returning({ id: schema.project.id }),
+  )
 }
 
 export async function removeInstallation(installationId: number) {
+  await db
+    .update(schema.linkedRepo)
+    .set({ installationId: null })
+    .where(eq(schema.linkedRepo.installationId, installationId))
   await republish(
     await db
       .update(schema.project)
@@ -111,5 +133,9 @@ export async function updateRepository(repo: RepoDetails) {
       defaultBranch: repo.default_branch,
     })
     .where(eq(schema.project.repoId, repo.id))
+  await db
+    .update(schema.linkedRepo)
+    .set({ owner: repo.owner.login, name: repo.name, defaultBranch: repo.default_branch })
+    .where(eq(schema.linkedRepo.repoId, repo.id))
   if (before && before.private !== repo.private) await republish([before])
 }

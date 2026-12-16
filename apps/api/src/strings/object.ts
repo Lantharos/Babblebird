@@ -113,7 +113,13 @@ export class ProjectStrings extends DurableObject<Env> {
     return this.read((db) => pendingFiles(db))
   }
 
-  build(files: PendingFile[], existing: Map<string, string>, since: number, sourceLang: string) {
+  build(
+    repo: string,
+    files: PendingFile[],
+    existing: Map<string, string>,
+    since: number,
+    sourceLang: string,
+  ) {
     const contentOf = (file: PendingFile) => existing.get(file.pattern.replace("{lang}", file.lang)) ?? ""
     return this.read((db) => ({
       built: files
@@ -123,7 +129,7 @@ export class ProjectStrings extends DurableObject<Env> {
             : buildFile(db, file, contentOf(file)),
         )
         .filter((file): file is BuiltFile => file !== null),
-      translators: translators(db, files, since),
+      translators: translators(db, repo, files, since),
     }))
   }
 
