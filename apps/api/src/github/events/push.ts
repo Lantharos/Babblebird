@@ -77,8 +77,7 @@ export async function handlePush(push: Push) {
 
 const RECHECK_AFTER_SECONDS = 20
 
-async function recheckOpenPull(project: { id: string; delivery: string }) {
-  if (project.delivery === "off") return
+async function recheckOpenPull(project: { id: string }) {
   const deliveries = await db.query.delivery.findMany({ where: eq(schema.delivery.projectId, project.id) })
   if (!deliveries.some((delivery) => delivery.pullNumber && !delivery.mergedAt && !delivery.closedAt)) return
   await env.DELIVER.send({ projectId: project.id } satisfies DeliverJob, {

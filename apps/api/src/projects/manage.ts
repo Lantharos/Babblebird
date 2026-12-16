@@ -52,13 +52,18 @@ manageRoutes.get("/:owner/:name/delivery", async (c) => {
       "SELECT f.repo, count(*) files FROM pending p JOIN file f ON f.id = p.file_id GROUP BY f.repo",
     ),
   ])
-  const repos = [{ repo: MAIN_REPO, owner: project.owner, name: project.name }, ...linked]
+  const repos = [
+    { repo: MAIN_REPO, owner: project.owner, name: project.name, delivery: project.delivery },
+    ...linked,
+  ]
   return c.json(
-    repos.map(({ repo, owner, name }): DeliveryStatus => {
+    repos.map(({ repo, owner, name, delivery: chosen }): DeliveryStatus => {
       const delivery = deliveries.find((row) => row.repo === repo)
       return {
         owner,
         name,
+        linked: repo !== MAIN_REPO,
+        delivery: chosen,
         waitingFiles: pending.find((row) => row.repo === repo)?.files ?? 0,
         pullNumber: delivery?.pullNumber ?? null,
         sentAt: delivery?.sentAt?.getTime() ?? null,

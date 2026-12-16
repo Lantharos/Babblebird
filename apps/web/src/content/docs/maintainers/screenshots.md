@@ -16,7 +16,7 @@ jobs:
           manifest: screenshots/manifest.json
 ```
 
-The action proves it runs in your repository with GitHub's own workflow token, so there's no secret to store. It only works for repositories with the app installed.
+The action proves it runs in your repository with GitHub's own workflow token, so there's no secret to store. It only works for repositories with the app installed. A repository a project takes [areas from](/docs/babblebird-toml) uses the same action, and its screenshots go to that project, linked only to the strings in its own files.
 
 The manifest lists the images, relative to the manifest, and the strings on each:
 

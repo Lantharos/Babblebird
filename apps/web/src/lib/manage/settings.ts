@@ -1,4 +1,4 @@
-import type { Delivery, Project, WhoTranslates } from "@babblebird/protocol"
+import type { Delivery, DeliveryStatus, Project, WhoTranslates } from "@babblebird/protocol"
 import { api } from "#lib/api/client.ts"
 import { projectPath } from "#lib/projects/project.svelte.ts"
 
@@ -38,9 +38,13 @@ export const access: { value: WhoTranslates; label: string; text: string }[] = [
   },
 ]
 
-export function saveSettings(
-  project: Project,
-  changes: Partial<Pick<Project, "delivery" | "whoTranslates">>,
-) {
+export function saveSettings(project: Project, changes: Partial<Pick<Project, "whoTranslates">>) {
   return api.patch(`${projectPath(project.owner, project.name)}/settings`, changes)
+}
+
+export function saveDelivery(project: Project, repo: DeliveryStatus, delivery: Delivery) {
+  const base = projectPath(project.owner, project.name)
+  return repo.linked
+    ? api.patch(`${base}/linked/${repo.owner}/${repo.name}/delivery`, { delivery })
+    : api.patch(`${base}/settings`, { delivery })
 }

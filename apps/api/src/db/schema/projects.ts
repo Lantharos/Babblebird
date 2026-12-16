@@ -94,6 +94,7 @@ export const linkedRepo = sqliteTable(
     defaultBranch: text("default_branch"),
     headSha: text("head_sha"),
     areas: text("areas", { mode: "json" }).$type<string[]>().notNull().default([]),
+    delivery: text("delivery", { enum: DELIVERIES }).notNull().default("off"),
     problem: text("problem"),
   },
   (table) => [

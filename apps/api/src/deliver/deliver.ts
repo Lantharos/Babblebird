@@ -3,7 +3,7 @@ import { db, type ProjectRow, schema } from "../db/core.ts"
 import { GitHubError } from "../github/api.ts"
 import { headOf, readPaths } from "../github/repo.ts"
 import { deliveriesOn, reportFailure } from "../ops/events.ts"
-import { NotInstalled, type Target, targetOf } from "../repos/target.ts"
+import { deliverySettings, NotInstalled, sends, type Target, targetOf } from "../repos/target.ts"
 import { stringsOf } from "../strings/client.ts"
 import { type PendingFile, pathOf, withGenerated } from "./files.ts"
 import { BRANCH, closePull, commitFiles, mergeWhenReady, moveBranch, openPull } from "./git.ts"
@@ -118,16 +118,16 @@ async function send(
     closedAt: null,
     problem: null,
   }
-  if (project.delivery === "direct" && (await moveBranch(repo, repo.branch, commit, false)))
+  if (repo.delivery === "direct" && (await moveBranch(repo, repo.branch, commit, false)))
     return recordDelivery(project.id, repo.key, { ...sent, pullNumber: null, mergedAt: new Date() })
   await moveBranch(repo, BRANCH, commit, true)
-  const mergesItself = project.delivery !== "pull"
+  const mergesItself = repo.delivery !== "pull"
   const pull = await openPull(repo, repo.branch, message.split("\n")[0]!, mergesItself)
   await recordDelivery(project.id, repo.key, {
     ...sent,
     pullNumber: pull.number,
     problem:
-      project.delivery === "direct"
+      repo.delivery === "direct"
         ? "The default branch is protected, so translations go through a pull request."
         : null,
   })
@@ -166,12 +166,18 @@ async function deliverTo(
 
 export async function deliver({ projectId }: DeliverJob) {
   const project = await db.query.project.findFirst({ where: eq(schema.project.id, projectId) })
-  if (!project || project.delivery === "off" || project.state === "removed" || project.pausedAt) return
+  if (!project || project.state === "removed" || project.pausedAt) return
+  const settings = await deliverySettings(project)
+  if (![...settings.values()].some(sends)) return
   const strings = stringsOf(project)
   if (!(await deliveriesOn())) return strings.deliverAfter(RETRY_MS)
   const files = await strings.pending()
   const deliveries = await db.query.delivery.findMany({ where: eq(schema.delivery.projectId, project.id) })
-  const keys = new Set([...files.map((file) => file.repo), ...deliveries.map((row) => row.repo)])
+  const keys = new Set(
+    [...files.map((file) => file.repo), ...deliveries.map((row) => row.repo)].filter((key) =>
+      sends(settings.get(key)),
+    ),
+  )
   const retries: number[] = []
   for (const key of keys) {
     const at = await deliverTo(

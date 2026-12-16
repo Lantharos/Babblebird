@@ -25,23 +25,26 @@ function languageRows(project: ProjectView, languages: LanguageProgress[]) {
   }))
 }
 
-function deliveryFields(project: ProjectView, waitingFiles: number) {
-  if (project.delivery === "off") return { delivery: DELIVERY.off }
-  const sent = project.sent
-  return {
-    delivery: DELIVERY[project.delivery],
-    "waiting to send": counted(waitingFiles, "file"),
-    "open pull request": pullLink(project, project.openPull),
-    "last sent": sent?.sentAt ?? undefined,
-    "last merged": sent?.mergedAt ?? undefined,
-    "closed unmerged": sent?.closedAt ?? undefined,
-    checks: sent?.checks ?? undefined,
-    "delivery problem": sent?.problem ?? undefined,
-  }
+function deliveryRows(deliveries: Awaited<ReturnType<typeof projects.deliveries>>) {
+  return deliveries.map(({ sent, ...repo }) => {
+    const open = sent?.pullNumber && !sent.mergedAt && !sent.closedAt ? sent.pullNumber : null
+    return {
+      repository: repositoryLink(repo),
+      delivery: DELIVERY[repo.delivery],
+      waiting: counted(repo.waitingFiles, "file"),
+      "open pull request": pullLink(repo, open) ?? "",
+      "last sent": sent?.sentAt ?? "",
+      "last merged": sent?.mergedAt ?? "",
+      "closed unmerged": sent?.closedAt ?? "",
+      checks: sent?.checks ?? "",
+      problem: sent?.problem ?? "",
+    }
+  })
 }
 
 export async function projectBlocks(project: ProjectView) {
-  const [languages, members, translators, reads, counts] = await Promise.all([
+  const [deliveries, languages, members, translators, reads, counts] = await Promise.all([
+    projects.deliveries(project),
     projects.languages(project),
     projects.members(project.id),
     projects.translators(project),
@@ -70,7 +73,6 @@ export async function projectBlocks(project: ProjectView) {
       "who translates": WHO_TRANSLATES[project.whoTranslates],
       "last read": project.syncedAt ?? undefined,
       commit: commitLink(project, project.headSha),
-      ...deliveryFields(project, counts.waitingFiles),
       "glossary terms": counts.glossaryTerms,
       added: project.createdAt,
       page:
@@ -78,6 +80,7 @@ export async function projectBlocks(project: ProjectView) {
           ? undefined
           : b.link(projectPage(project), `babblebird.dev/p/${project.slug}`),
     }),
+    b.table(deliveryRows(deliveries), { title: "Delivery" }),
     b.table(languageRows(project, languages), { title: "Languages" }),
     b.table(
       members.map(({ member, user }) => ({

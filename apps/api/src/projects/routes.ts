@@ -1,6 +1,6 @@
 import type { AreaSummary, MissingRow, Progress, Project, ProjectSummary } from "@babblebird/protocol"
-import { eq } from "drizzle-orm"
-import { Hono } from "hono"
+import { and, eq } from "drizzle-orm"
+import { type Context, Hono } from "hono"
 import { z } from "zod"
 import { maybeSignedIn, type ViewerVars } from "../auth/session.ts"
 import { db, type ProjectRow, schema } from "../db/core.ts"
@@ -74,6 +74,7 @@ projectRoutes.get("/:owner/:name", async (c) => {
       ? (await linkedRepos(project.id)).map((repo) => ({
           owner: repo.owner,
           name: repo.name,
+          delivery: repo.delivery,
           installed: repo.installationId !== null,
           headSha: repo.headSha,
           problem: repo.problem,
@@ -129,12 +130,35 @@ const settings = z.object({
   whoTranslates: z.enum(schema.WHO_TRANSLATES).optional(),
 })
 
-projectRoutes.patch("/:owner/:name/settings", async (c) => {
+async function asMaintainer(c: Context<ViewerVars>) {
   const viewer = c.get("viewer")
-  const { project, member } = await visibleProject(c.req.param("owner"), c.req.param("name"), viewer)
+  const { project, member } = await visibleProject(c.req.param("owner")!, c.req.param("name")!, viewer)
   if (!abilitiesOf(project, viewer, member).admin) fail(403, "Only the project's maintainers can change this")
+  return project
+}
+
+projectRoutes.patch("/:owner/:name/settings", async (c) => {
+  const project = await asMaintainer(c)
   const changes = await readBody(c, settings)
   await db.update(schema.project).set(changes).where(eq(schema.project.id, project.id))
   if (changes.delivery && changes.delivery !== "off") await stringsOf(project).deliverAfter(0)
+  return c.body(null, 204)
+})
+
+projectRoutes.patch("/:owner/:name/linked/:repoOwner/:repoName/delivery", async (c) => {
+  const project = await asMaintainer(c)
+  const { delivery } = await readBody(c, z.object({ delivery: z.enum(schema.DELIVERIES) }))
+  const [changed] = await db
+    .update(schema.linkedRepo)
+    .set({ delivery })
+    .where(
+      and(
+        eq(schema.linkedRepo.projectId, project.id),
+        eq(schema.linkedRepo.repo, `${c.req.param("repoOwner")}/${c.req.param("repoName")}`.toLowerCase()),
+      ),
+    )
+    .returning({ repo: schema.linkedRepo.repo })
+  if (!changed) fail(404, "This project doesn't take areas from that repository")
+  if (delivery !== "off") await stringsOf(project).deliverAfter(0)
   return c.body(null, 204)
 })

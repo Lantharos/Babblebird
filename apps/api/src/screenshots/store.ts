@@ -10,12 +10,14 @@ export interface StoredScreenshot {
   strings: { key: string; pattern: string | null; box: [number, number, number, number] | null }[]
 }
 
-export function saveScreenshots(db: Db, screenshots: StoredScreenshot[]) {
+export function saveScreenshots(db: Db, repo: string, screenshots: StoredScreenshot[]) {
   const keys = [...new Set(screenshots.flatMap((shot) => shot.strings.map((entry) => entry.key)))]
   const byKey = Map.groupBy(
     db.all<{ id: number; key: string; pattern: string }>(
       `SELECT s.id, s.key, f.pattern FROM source s JOIN file f ON f.id = s.file_id
-       WHERE s.key IN (SELECT value FROM json_each(?))`,
+       WHERE (? = '' OR f.repo = ?) AND s.key IN (SELECT value FROM json_each(?))`,
+      repo,
+      repo,
       JSON.stringify(keys),
     ),
     (source) => source.key,

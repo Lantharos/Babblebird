@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, like, or, type SQL } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, isNull, like, or, type SQL, sql } from "drizzle-orm"
 import { db, schema } from "../../db/core.ts"
 import { languagesProgress } from "../../projects/progress.ts"
 import { query, queryOne } from "../../strings/client.ts"
@@ -13,21 +13,21 @@ function projectQuery() {
       project: schema.project,
       account: schema.installation.account,
       installationSuspended: schema.installation.suspended,
-      sent: schema.delivery,
+      linkedSends: sql<number>`EXISTS (SELECT 1 FROM ${schema.linkedRepo} WHERE ${schema.linkedRepo.projectId} = ${schema.project.id} AND ${schema.linkedRepo.delivery} != 'off')`,
     })
     .from(schema.project)
     .leftJoin(schema.installation, eq(schema.installation.id, schema.project.installationId))
-    .leftJoin(
-      schema.delivery,
-      and(eq(schema.delivery.projectId, schema.project.id), eq(schema.delivery.repo, MAIN_REPO)),
-    )
 }
 
 type Row = Awaited<ReturnType<ReturnType<typeof projectQuery>["execute"]>>[number]
 
-function view({ project, account, installationSuspended, sent }: Row) {
-  const openPull = sent?.pullNumber && !sent.mergedAt && !sent.closedAt ? sent.pullNumber : null
-  return { ...project, account, installationSuspended: installationSuspended ?? false, sent, openPull }
+function view({ project, account, installationSuspended, linkedSends }: Row) {
+  return {
+    ...project,
+    account,
+    installationSuspended: installationSuspended ?? false,
+    sends: project.delivery !== "off" || Boolean(linkedSends),
+  }
 }
 
 export type ProjectView = ReturnType<typeof view>
@@ -128,10 +128,30 @@ export const projects = {
     return rows.map((row): ReadEntry => ({ at: row.at, ...JSON.parse(row.detail) }))
   },
   async counts(project: ProjectView) {
-    const counts = await queryOne<{ waiting: number; glossary: number }>(
+    const counts = await queryOne<{ glossary: number }>(
       project,
-      "SELECT (SELECT count(*) FROM pending) waiting, (SELECT count(*) FROM glossary WHERE NOT deleted) glossary",
+      "SELECT count(*) glossary FROM glossary WHERE NOT deleted",
     )
-    return { waitingFiles: counts?.waiting ?? 0, glossaryTerms: counts?.glossary ?? 0 }
+    return { glossaryTerms: counts?.glossary ?? 0 }
+  },
+  async deliveries(project: ProjectView) {
+    const [sent, linked, waiting] = await Promise.all([
+      db.query.delivery.findMany({ where: eq(schema.delivery.projectId, project.id) }),
+      db.query.linkedRepo.findMany({ where: eq(schema.linkedRepo.projectId, project.id) }),
+      query<{ repo: string; files: number }>(
+        project,
+        "SELECT f.repo, count(*) files FROM pending p JOIN file f ON f.id = p.file_id GROUP BY f.repo",
+      ),
+    ])
+    return [
+      { repo: MAIN_REPO, owner: project.owner, name: project.name, delivery: project.delivery },
+      ...linked,
+    ].map(({ repo, owner, name, delivery }) => ({
+      owner,
+      name,
+      delivery,
+      waitingFiles: waiting.find((row) => row.repo === repo)?.files ?? 0,
+      sent: sent.find((row) => row.repo === repo),
+    }))
   },
 }

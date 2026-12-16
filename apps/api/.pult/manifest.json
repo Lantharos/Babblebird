@@ -53,7 +53,7 @@
       }
     },
     "project": {
-      "source": "src/ops/define/project.ts:22",
+      "source": "src/ops/define/project.ts:23",
       "label": "Project",
       "plural": "Projects",
       "icon": "git-branch",
@@ -93,7 +93,7 @@
       "related": {},
       "actions": {
         "resync": {
-          "source": "src/ops/define/project.ts:52",
+          "source": "src/ops/define/project.ts:53",
           "label": "Read again",
           "description": "Reads the default branch again, like a push would.",
           "danger": "none",
@@ -109,7 +109,7 @@
           "schedule": null
         },
         "sendNow": {
-          "source": "src/ops/define/project.ts:62",
+          "source": "src/ops/define/project.ts:63",
           "label": "Send now",
           "description": "Sends the translations that are waiting now instead of on the next ten-minute run. A pull request the maintainers closed stays closed until there are new translations.",
           "danger": "none",
@@ -125,13 +125,16 @@
           "schedule": null
         },
         "setDelivery": {
-          "source": "src/ops/define/project.ts:73",
+          "source": "src/ops/define/project.ts:74",
           "label": "Change delivery",
-          "description": "How translations reach the repository. Maintainers can change it back in their settings.",
+          "description": "How translations reach one of the project's repositories. Maintainers can change it back in their settings.",
           "danger": "confirm",
           "input": {
             "type": "object",
             "properties": {
+              "repo": {
+                "type": "string"
+              },
               "delivery": {
                 "type": "string",
                 "enum": [
@@ -143,6 +146,7 @@
               }
             },
             "required": [
+              "repo",
               "delivery"
             ]
           },
@@ -153,11 +157,13 @@
           "background": false,
           "moves": null,
           "pick": {},
-          "choices": [],
+          "choices": [
+            "repo"
+          ],
           "schedule": null
         },
         "setWhoTranslates": {
-          "source": "src/ops/define/project.ts:89",
+          "source": "src/ops/define/project.ts:106",
           "label": "Change who translates",
           "description": "Whether anyone signed in can translate or only the project's members.",
           "danger": "confirm",
@@ -187,7 +193,7 @@
           "schedule": null
         },
         "removeTranslatorWork": {
-          "source": "src/ops/define/project.ts:104",
+          "source": "src/ops/define/project.ts:121",
           "label": "Remove someone's work",
           "description": "Puts back what the repository has for every translation this person last changed in the project that isn't in the repository yet, and deletes their suggestions here. What's already merged stays.",
           "danger": "reauth",
@@ -215,7 +221,7 @@
           "schedule": null
         },
         "pause": {
-          "source": "src/ops/define/project.ts:123",
+          "source": "src/ops/define/project.ts:140",
           "label": "Pause",
           "description": "Stops reading pushes, sending translations and taking new translations or suggestions. The project stays listed with a note that it's paused.",
           "danger": "confirm",
@@ -244,7 +250,7 @@
           "schedule": null
         },
         "resume": {
-          "source": "src/ops/define/project.ts:136",
+          "source": "src/ops/define/project.ts:153",
           "label": "Resume",
           "description": "Lets the project take translations again and reads the repository to catch up.",
           "danger": "confirm",
@@ -260,7 +266,7 @@
           "schedule": null
         },
         "remove": {
-          "source": "src/ops/define/project.ts:147",
+          "source": "src/ops/define/project.ts:164",
           "label": "Remove",
           "description": "Takes the project off Babblebird, as if its maintainers removed it. Its translations are kept, and adding the repository on GitHub again brings it back.",
           "danger": "reauth",
@@ -276,7 +282,7 @@
           "schedule": null
         },
         "restore": {
-          "source": "src/ops/define/project.ts:158",
+          "source": "src/ops/define/project.ts:175",
           "label": "Bring back",
           "description": "Puts a removed project back and reads its repository again.",
           "danger": "confirm",
@@ -891,5 +897,5 @@
     ],
     "after": 120000
   },
-  "version": "facfbe96847a"
+  "version": "ad2c7ce5158d"
 }

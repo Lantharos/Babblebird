@@ -1,10 +1,11 @@
 import { resource } from "@lantharos/pult"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { z } from "zod"
 import { db, schema } from "../../db/core.ts"
 import { peopleById } from "../../editor/people.ts"
 import { removeContributions } from "../../moderation/contributions.ts"
 import { pause, remove, restore, resume, resync, sendNow } from "../../moderation/projects.ts"
+import { linkedRepos } from "../../repos/target.ts"
 import { stringsOf } from "../../strings/client.ts"
 import { counted, DELIVERY, WHO_TRANSLATES } from "../data/labels.ts"
 import { projectPage } from "../data/links.ts"
@@ -12,7 +13,7 @@ import { type ProjectView, projects } from "../data/projects.ts"
 import { projectBlocks, projectState } from "../render/project.ts"
 
 const live = (project: ProjectView) => project.state !== "removed" && !project.pausedAt
-const sends = (project: ProjectView) => live(project) && project.delivery !== "off"
+const sends = (project: ProjectView) => live(project) && project.sends
 
 export function removedSummary(removed: { translations: number; suggestions: number }) {
   if (!removed.translations && !removed.suggestions) return "There was nothing of theirs left to remove"
@@ -72,18 +73,34 @@ export const project = resource("project", {
     }),
     setDelivery: action({
       label: "Change delivery",
-      description: "How translations reach the repository. Maintainers can change it back in their settings.",
-      input: z.object({ delivery: z.enum(schema.DELIVERIES) }),
-      defaults: (project) => ({ delivery: project.delivery }),
+      description:
+        "How translations reach one of the project's repositories. Maintainers can change it back in their settings.",
+      input: z.object({ repo: z.string(), delivery: z.enum(schema.DELIVERIES) }),
+      choices: {
+        repo: async (project) => [
+          { value: project.slug, label: `${project.owner}/${project.name}` },
+          ...(await linkedRepos(project.id)).map((repo) => ({
+            value: repo.repo,
+            label: `${repo.owner}/${repo.name}`,
+          })),
+        ],
+      },
+      defaults: (project) => ({ repo: project.slug, delivery: project.delivery }),
       danger: "confirm",
       when: (project) => project.state !== "removed",
       run: async ({ record, input }) => {
-        await db
-          .update(schema.project)
-          .set({ delivery: input.delivery })
-          .where(eq(schema.project.id, record.id))
+        if (input.repo === record.slug)
+          await db
+            .update(schema.project)
+            .set({ delivery: input.delivery })
+            .where(eq(schema.project.id, record.id))
+        else
+          await db
+            .update(schema.linkedRepo)
+            .set({ delivery: input.delivery })
+            .where(and(eq(schema.linkedRepo.projectId, record.id), eq(schema.linkedRepo.repo, input.repo)))
         if (input.delivery !== "off") await stringsOf(record).deliverAfter(0)
-        return `${record.slug}: ${DELIVERY[input.delivery].toLowerCase()}`
+        return `${input.repo}: ${DELIVERY[input.delivery].toLowerCase()}`
       },
     }),
     setWhoTranslates: action({

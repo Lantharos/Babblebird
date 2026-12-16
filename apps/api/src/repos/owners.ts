@@ -6,6 +6,7 @@ export interface Owner {
   project: ProjectRow
   key: string
   branch: string | null
+  installed: boolean
 }
 
 export async function ownersOf(repoId: number): Promise<Owner[]> {
@@ -18,7 +19,12 @@ export async function ownersOf(repoId: number): Promise<Owner[]> {
       .where(and(eq(schema.linkedRepo.repoId, repoId), ne(schema.project.state, "removed"))),
   ])
   return [
-    ...(own ? [{ project: own, key: MAIN_REPO, branch: own.defaultBranch }] : []),
-    ...linked.map(({ project, link }) => ({ project, key: link.repo, branch: link.defaultBranch })),
+    ...(own ? [{ project: own, key: MAIN_REPO, branch: own.defaultBranch, installed: true }] : []),
+    ...linked.map(({ project, link }) => ({
+      project,
+      key: link.repo,
+      branch: link.defaultBranch,
+      installed: link.installationId !== null,
+    })),
   ]
 }

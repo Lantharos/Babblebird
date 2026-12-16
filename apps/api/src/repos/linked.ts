@@ -2,7 +2,7 @@ import { and, eq, notInArray, sql } from "drizzle-orm"
 import { db, type ProjectRow, schema } from "../db/core.ts"
 import { github, maybe } from "../github/api.ts"
 import { appToken, installationToken } from "../github/app.ts"
-import type { LinkedRepoRow, Target } from "./target.ts"
+import { type LinkedRepoRow, linkedTarget, type Target } from "./target.ts"
 
 interface Installation {
   id: number
@@ -27,7 +27,7 @@ function where(projectId: string, key: string) {
   return and(eq(schema.linkedRepo.projectId, projectId), eq(schema.linkedRepo.repo, key))
 }
 
-export async function claimLinked(projectId: string, repos: LinkedName[]) {
+export async function claimLinked({ id: projectId, delivery }: ProjectRow, repos: LinkedName[]) {
   await db.delete(schema.linkedRepo).where(
     and(
       eq(schema.linkedRepo.projectId, projectId),
@@ -43,7 +43,7 @@ export async function claimLinked(projectId: string, repos: LinkedName[]) {
       .values(
         repos.map(({ key, fullName }) => {
           const [owner, name] = fullName.split("/") as [string, string]
-          return { projectId, repo: key, owner, name }
+          return { projectId, repo: key, owner, name, delivery }
         }),
       )
       .onConflictDoUpdate({
@@ -71,20 +71,18 @@ export async function locateLinked(project: ProjectRow, { key, fullName }: Linke
   }
   const token = await installationToken(installation.id)
   const details = await github<RepoDetails>(`/repos/${key}`, { token })
-  const target = {
-    key,
-    owner: details.owner.login,
-    name: details.name,
-    branch: details.default_branch,
-    token,
-  }
-  await settleLinked(project.id, key, {
-    owner: target.owner,
-    name: target.name,
-    repoId: details.id,
-    installationId: installation.id,
-    defaultBranch: target.branch,
-  })
+  const [settled] = await db
+    .update(schema.linkedRepo)
+    .set({
+      owner: details.owner.login,
+      name: details.name,
+      repoId: details.id,
+      installationId: installation.id,
+      defaultBranch: details.default_branch,
+    })
+    .where(where(project.id, key))
+    .returning()
+  const target = await linkedTarget(settled!)
   const writable = installation.permissions.contents === "write"
   return {
     target,

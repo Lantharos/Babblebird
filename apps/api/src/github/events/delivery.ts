@@ -48,9 +48,8 @@ export async function handleCheckSuite(payload: Record<string, any>) {
     }
     if (suite.conclusion !== "success" || delivery.checks === "failed") continue
     await recordDelivery(project.id, key, { checks: "passed" })
-    if (project.delivery === "pull") continue
     const repo = await targetOf(project, key)
-    if (await mergesItself(repo)) continue
+    if (repo.delivery === "pull" || (await mergesItself(repo))) continue
     const message = await messageOf(repo, suite.head_sha)
     if (await mergeNow(repo, delivery.pullNumber, message))
       await recordDelivery(project.id, key, { mergedAt: new Date(), problem: null })

@@ -1,6 +1,6 @@
 # Sending translations back
 
-Choose how translations reach the repository on the project's manage page, under **Sending translations back**:
+Choose how translations reach the repository on the project's manage page, under **Sending translations back**. A project with [areas from other repositories](/docs/babblebird-toml) chooses for each repository on its own:
 
 - **Don't send**: Babblebird reads the repository but never writes to it. Use this while another tool still owns the translation files. Translations made here wait and go out in the first batch once you turn sending on.
 - **A pull request you merge**: changes go to a `babblebird/translations` branch with one pull request that stays open until you merge it. Babblebird keeps it up to date and shows on the manage page whether the repository's checks passed. Once it's merged, the next translations open a new one.

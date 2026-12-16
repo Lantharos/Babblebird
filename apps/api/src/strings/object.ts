@@ -175,8 +175,8 @@ export class ProjectStrings extends DurableObject<Env> {
     return result
   }
 
-  saveScreenshots(screenshots: StoredScreenshot[]) {
-    return this.write((db) => saveScreenshots(db, screenshots)).result
+  saveScreenshots(repo: string, screenshots: StoredScreenshot[]) {
+    return this.write((db) => saveScreenshots(db, repo, screenshots)).result
   }
 
   async republish() {

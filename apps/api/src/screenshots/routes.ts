@@ -1,11 +1,11 @@
 import { env } from "cloudflare:workers"
-import { and, eq, ne } from "drizzle-orm"
 import { Hono } from "hono"
 import { z } from "zod"
-import { db, schema } from "../db/core.ts"
 import { putOnce } from "../lib/files.ts"
 import { fail } from "../lib/http.ts"
+import { ownersOf } from "../repos/owners.ts"
 import { stringsOf } from "../strings/client.ts"
+import { MAIN_REPO } from "../sync/layout/config.ts"
 import { imageSize } from "./images.ts"
 import { verifyWorkflow } from "./oidc.ts"
 import type { StoredScreenshot } from "./store.ts"
@@ -42,7 +42,7 @@ async function sha256(bytes: ArrayBuffer) {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)).toHex()
 }
 
-const patternOf = (path: string) => path.replace(/\/locales\/[^/]+\//, "/locales/{lang}/")
+const patternOf = (path: string) => path.replace(/(^|\/)locales\/[^/]+\//, "$1locales/{lang}/")
 
 screenshotRoutes.post("/:owner/:name/screenshots", async (c) => {
   const token = c.req.header("authorization")?.replace(/^Bearer\s+/i, "")
@@ -50,14 +50,12 @@ screenshotRoutes.post("/:owner/:name/screenshots", async (c) => {
   const claims = await verifyWorkflow(token).catch(() =>
     fail(401, "That token isn't from GitHub Actions for this audience"),
   )
-  const project = await db.query.project.findFirst({
-    where: and(
-      eq(schema.project.slug, `${c.req.param("owner")}/${c.req.param("name")}`.toLowerCase()),
-      ne(schema.project.state, "removed"),
-    ),
-  })
-  if (!project || String(project.repoId) !== claims.repository_id)
-    fail(403, "This workflow doesn't belong to that project")
+  const slug = `${c.req.param("owner")}/${c.req.param("name")}`.toLowerCase()
+  const owner = (await ownersOf(Number(claims.repository_id))).find(
+    ({ project, key, installed }) =>
+      project.state !== "removed" && installed && (project.slug === slug || key === slug),
+  )
+  if (!owner) fail(403, "This workflow doesn't belong to that project")
   const form = await c.req.formData()
   const parsed = manifest.parse(JSON.parse(String(form.get("manifest") ?? "null")))
   const stored: StoredScreenshot[] = []
@@ -72,7 +70,7 @@ screenshotRoutes.post("/:owner/:name/screenshots", async (c) => {
     if (!(await env.FILES.head(`screenshots/${image}`)))
       await putOnce(`screenshots/${image}`, bytes, size.type)
     stored.push({
-      name: shot.name,
+      name: owner.key === MAIN_REPO ? shot.name : `${claims.repository}/${shot.name}`,
       lang: shot.lang,
       image,
       width: size.width,
@@ -85,6 +83,6 @@ screenshotRoutes.post("/:owner/:name/screenshots", async (c) => {
       })),
     })
   }
-  const { linked, unknown } = await stringsOf(project).saveScreenshots(stored)
+  const { linked, unknown } = await stringsOf(owner.project).saveScreenshots(owner.key, stored)
   return c.json({ screenshots: parsed.screenshots.length, strings: linked, unknown })
 })

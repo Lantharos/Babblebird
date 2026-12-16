@@ -77,6 +77,7 @@ export interface Project extends Omit<ProjectSummary, "languages" | "progress"> 
 export interface LinkedRepo {
   owner: string
   name: string
+  delivery: Delivery
   installed: boolean
   headSha: string | null
   problem: string | null
@@ -115,6 +116,8 @@ export interface SyncEntry {
 export interface DeliveryStatus {
   owner: string
   name: string
+  linked: boolean
+  delivery: Delivery
   waitingFiles: number
   pullNumber: number | null
   sentAt: number | null

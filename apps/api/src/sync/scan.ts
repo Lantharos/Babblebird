@@ -112,7 +112,7 @@ export async function scanProject(job: ScanJob) {
     const tree = await readTree(main, mainHead)
     const config = await configAt(main, tree)
     const names = linkedRepos(config)
-    await claimLinked(project.id, names)
+    await claimLinked(project, names)
     const linked = await Promise.all(names.map((name) => readLinked(project, name, job, config)))
     const reads = new Map<string, ReadRepo>([
       [MAIN_REPO, { target: main, head: mainHead, tree, manifests: await manifestsOf(main, tree, config) }],

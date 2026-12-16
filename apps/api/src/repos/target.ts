@@ -1,3 +1,4 @@
+import type { Delivery } from "@babblebird/protocol"
 import { and, eq } from "drizzle-orm"
 import { db, type ProjectRow, schema } from "../db/core.ts"
 import { installationToken } from "../github/app.ts"
@@ -9,7 +10,10 @@ export type LinkedRepoRow = typeof schema.linkedRepo.$inferSelect
 export interface Target extends Repo {
   key: string
   branch: string
+  delivery: Delivery
 }
+
+export const sends = (delivery: Delivery | undefined) => delivery !== undefined && delivery !== "off"
 
 export class NotInstalled extends Error {}
 
@@ -19,6 +23,7 @@ export async function mainTarget(project: ProjectRow): Promise<Target> {
     owner: project.owner,
     name: project.name,
     branch: project.defaultBranch,
+    delivery: project.delivery,
     token: await installationToken(project.installationId),
   }
 }
@@ -30,12 +35,21 @@ export async function linkedTarget(row: LinkedRepoRow): Promise<Target> {
     owner: row.owner,
     name: row.name,
     branch: row.defaultBranch,
+    delivery: row.delivery,
     token: await installationToken(row.installationId),
   }
 }
 
 export function linkedRepos(projectId: string) {
   return db.query.linkedRepo.findMany({ where: eq(schema.linkedRepo.projectId, projectId) })
+}
+
+export async function deliverySettings(project: ProjectRow) {
+  const linked = await linkedRepos(project.id)
+  return new Map<string, Delivery>([
+    [MAIN_REPO, project.delivery],
+    ...linked.map((row) => [row.repo, row.delivery] as const),
+  ])
 }
 
 export async function targetOf(project: ProjectRow, key: string) {
